@@ -137,7 +137,7 @@ public class SourceConnectorTests {
             message.setProcessed(false);
             try {
                 TestUtils.assertMessageExists(message, false);
-            } catch (Exception e) {
+            } catch (AssertionError e) {
                 message.setProcessed(true);
                 TestUtils.assertMessageExists(message, false);
             }

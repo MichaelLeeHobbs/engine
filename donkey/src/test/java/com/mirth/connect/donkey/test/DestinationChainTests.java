@@ -115,6 +115,7 @@ public class DestinationChainTests {
                 int metaDataId = (i - 1) * numDestinationsPerChain + j;
                 TestDestinationConnector destinationConnector = (TestDestinationConnector) TestUtils.createDestinationConnector(channel.getChannelId(), channel.getServerId(), new TestConnectorProperties(), TestUtils.DEFAULT_DESTINATION_NAME, new TestDataType(), new TestDataType(), new TestResponseTransformer(), metaDataId);
                 destinationConnector.setChannelId(channel.getChannelId());
+                destinationConnector.setChannel(channel);
 
                 destinationConnector.setMetaDataReplacer(sourceConnector.getMetaDataReplacer());
                 destinationConnector.setMetaDataColumns(channel.getMetaDataColumns());
