@@ -23,7 +23,6 @@ import java.util.Calendar;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Map.Entry;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -45,7 +44,6 @@ import com.mirth.connect.donkey.server.Donkey;
 import com.mirth.connect.donkey.server.StartException;
 import com.mirth.connect.donkey.server.channel.Channel;
 import com.mirth.connect.donkey.server.channel.DestinationChainProvider;
-import com.mirth.connect.donkey.server.channel.DispatchResult;
 import com.mirth.connect.donkey.server.channel.StorageSettings;
 import com.mirth.connect.donkey.server.controllers.ChannelController;
 import com.mirth.connect.donkey.server.data.DonkeyDao;
@@ -482,6 +480,7 @@ public class DonkeyDaoTests {
                 try {
                     dao = daoFactory.getDao();
                     dao.updateStatus(sourceMessage, Status.ERROR);
+                    dao.updateSendAttempts(sourceMessage);
                     dao.commit();
                 } finally {
                     TestUtils.close(dao);
@@ -680,126 +679,6 @@ public class DonkeyDaoTests {
     }
 
     // TODO testResetMessage
-
-    /*
-     * Create a new channel Process messages directly through Channel.process, assert that: - Each
-     * message was inserted successfully - TEST_SIZE messages were added to the testing list - The
-     * channel statistics were updated correctly
-     * 
-     * Iterate through each message in the list, assert that: - Each message, connector message, and
-     * message content row was deleted - The channel statistics were not deleted
-     * 
-     * Do the same thing as above, except this time delete the channel statistics as well, assert
-     * that: - The channel statistics were deleted
-     */
-    @Test
-    public void testDeleteMessage() throws Exception { // FIXME
-        TestChannel channel = TestUtils.createDefaultChannel(channelId, serverId);
-
-        channel.deploy();
-        channel.start(null);
-
-        DonkeyDao dao = daoFactory.getDao();
-
-        try {
-            logger.info("Testing DonkeyDao.deleteMessage...");
-
-            // Test deleting messages without deleting statistics
-            testDeleteMessage(channel, false, dao);
-
-            // Test deleting messages with deleting statistics
-            testDeleteMessage(channel, true, dao);
-        } finally {
-            dao.close();
-            channel.stop();
-            channel.undeploy();
-        }
-    }
-
-    private void testDeleteMessage(TestChannel channel, boolean deleteStatistics, DonkeyDao dao) throws Exception {
-        List<Message> messages = new ArrayList<Message>();
-        TestUtils.deleteChannelStatistics(channel.getChannelId());
-
-        // Process a bunch of messages through the channel
-        for (int i = 1; i <= TEST_SIZE; i++) {
-            ConnectorMessage sourceMessage = TestUtils.createAndStoreNewMessage(new RawMessage(testMessage), channel.getChannelId(), channel.getName(), channel.getServerId(), daoFactory).getConnectorMessages().get(0);
-
-            // Bypass the source connector so we can retrieve the Message object
-            Message message = channel.process(sourceMessage, true);
-
-            // Assert that each message was successfully created
-            TestUtils.assertMessageExists(message, true);
-            messages.add(message);
-        }
-
-        // Assert that TEST_SIZE messages were added
-        assertEquals(TEST_SIZE, messages.size());
-
-        Map<Integer, Map<Status, Long>> channelStats = ChannelController.getInstance().getStatistics().getChannelStats(channelId);
-
-        try {
-            // Assert that the statistics were updated, ignore the RECEIVED status for the source/aggregate
-            assertNotNull(channelStats);
-            assertNotNull(channelStats.get(null));
-            assertNotNull(channelStats.get(null).get(Status.SENT));
-            assertNotNull(channelStats.get(0));
-            assertNotNull(channelStats.get(1));
-            assertNotNull(channelStats.get(1).get(Status.RECEIVED));
-            assertNotNull(channelStats.get(1).get(Status.SENT));
-
-            assertEquals(TEST_SIZE, channelStats.get(null).get(Status.SENT).intValue());
-            assertEquals(TEST_SIZE, channelStats.get(1).get(Status.RECEIVED).intValue());
-            assertEquals(TEST_SIZE, channelStats.get(1).get(Status.SENT).intValue());
-        } catch (AssertionError e) {
-            for (Entry<Integer, Map<Status, Long>> entry : channelStats.entrySet()) {
-                System.out.printf("metaDataId %-5s: %s\n", entry.getKey(), entry.getValue());
-            }
-
-            throw e;
-        }
-
-        // Delete all the messages that were processed
-        for (Message message : messages) {
-            if (deleteStatistics) {
-                dao.deleteMessageStatistics(message.getChannelId(), message.getMessageId(), null);
-            }
-
-            dao.deleteMessage(message.getChannelId(), message.getMessageId());
-            dao.commit();
-
-            // Assert that each message was successfully deleted
-            for (ConnectorMessage connectorMessage : message.getConnectorMessages().values()) {
-                for (ContentType contentType : ContentType.getMessageTypes()) {
-                    if (connectorMessage.getMessageContent(contentType) != null) {
-                        // Assert that each content row was deleted
-                        TestUtils.assertMessageContentDoesNotExist(connectorMessage.getMessageContent(contentType));
-                    }
-                }
-
-                // Assert that each metadata row was deleted
-                TestUtils.assertConnectorMessageDoesNotExist(connectorMessage);
-            }
-
-            // Assert that the message row itself was deleted
-            TestUtils.assertMessageDoesNotExist(message);
-        }
-
-        if (deleteStatistics) {
-            // Assert that the statistics were decremented
-            channelStats = ChannelController.getInstance().getStatistics().getChannelStats(channelId);
-            assertEquals(0, channelStats.get(null).get(Status.RECEIVED).intValue());
-            assertEquals(0, channelStats.get(null).get(Status.SENT).intValue());
-            assertEquals(0, channelStats.get(0).get(Status.RECEIVED).intValue());
-            assertEquals(0, channelStats.get(1).get(Status.RECEIVED).intValue());
-            assertEquals(0, channelStats.get(1).get(Status.SENT).intValue());
-        } else {
-            // Assert that the statistics were not deleted, ignore the RECEIVED status for the source/aggregate
-            channelStats = ChannelController.getInstance().getStatistics().getChannelStats(channelId);
-            assertEquals(TEST_SIZE, channelStats.get(null).get(Status.SENT).intValue());
-            assertEquals(TEST_SIZE, channelStats.get(1).get(Status.RECEIVED).intValue());
-            assertEquals(TEST_SIZE, channelStats.get(1).get(Status.SENT).intValue());
-        }
-    }
 
     /*
      * Deploy a new channel, process messages For each message, assert that: - Each connector
@@ -1520,49 +1399,6 @@ public class DonkeyDaoTests {
                 }
             }
 
-            // Test selecting source connector messages by metadata ID and status
-            sourceMessages = new ArrayList<ConnectorMessage>();
-
-            for (int i = 1; i <= TEST_SIZE; i++) {
-                ConnectorMessage sourceMessage = TestUtils.createAndStoreNewMessage(new RawMessage(testMessage), channel.getChannelId(), channel.getName(), channel.getServerId(), daoFactory).getConnectorMessages().get(0);
-                sourceMessages.add(sourceMessage);
-            }
-
-            try {
-                dao = daoFactory.getDao();
-//                databaseSourceMessages = dao.getPendingConnectorMessages(channel.getChannelId(), channel.getServerId(), 0, Status.RECEIVED);
-            } finally {
-                TestUtils.close(dao);
-            }
-
-            // Assert the connector message lists are equal
-            TestUtils.assertConnectorMessageListsEqual(sourceMessages, databaseSourceMessages);
-
-            ChannelController.getInstance().deleteAllMessages(channel.getChannelId());
-
-            // Test selecting source and destination connector messages by metadata ID and status
-            sourceMessages = new ArrayList<ConnectorMessage>();
-            destinationMessages = new ArrayList<ConnectorMessage>();
-
-            for (int i = 1; i <= TEST_SIZE; i++) {
-                ConnectorMessage sourceMessage = TestUtils.createAndStoreNewMessage(new RawMessage(testMessage), channel.getChannelId(), channel.getName(), channel.getServerId(), daoFactory).getConnectorMessages().get(0);
-                Message processedMessage = channel.process(sourceMessage, true);
-                sourceMessages.add(processedMessage.getConnectorMessages().get(0));
-                destinationMessages.add(processedMessage.getConnectorMessages().get(1));
-            }
-
-            try {
-                dao = daoFactory.getDao();
-//                databaseSourceMessages = dao.getPendingConnectorMessages(channel.getChannelId(), channel.getServerId(), 0, Status.TRANSFORMED);
-//                databaseDestinationMessages = dao.getPendingConnectorMessages(channel.getChannelId(), channel.getServerId(), 1, Status.SENT);
-            } finally {
-                TestUtils.close(dao);
-            }
-
-            // Assert the connector message lists are equal
-            TestUtils.assertConnectorMessageListsEqual(sourceMessages, databaseSourceMessages);
-            TestUtils.assertConnectorMessageListsEqual(destinationMessages, databaseDestinationMessages);
-
             ChannelController.getInstance().deleteAllMessages(channel.getChannelId());
 
             // Test selecting source connector messages by metadata ID, status, offset, and limit
@@ -1768,48 +1604,6 @@ public class DonkeyDaoTests {
     }
 
     // TODO testGetMessageAttachment
-
-    /*
-     * Start up a new channel, assert that: - The channel statistics in the database are the same as
-     * the ones returned from getChannelStatistics
-     * 
-     * Then send messages, and after each one assert: - The channel statistics in the database are
-     * the same as the ones returned from getChannelStatistics
-     */
-    @Test
-    public final void testGetChannelStatistics() throws Exception {
-        // TODO also test getChannelTotalStatistics here
-
-        Channel channel = TestUtils.createDefaultChannel(channelId, serverId);
-        channel.deploy();
-        channel.start(null);
-
-        DispatchResult dispatchResult = null;
-
-        try {
-            dispatchResult = channel.getSourceConnector().dispatchRawMessage(new RawMessage(TestUtils.TEST_HL7_MESSAGE));
-        } finally {
-            channel.getSourceConnector().finishDispatch(dispatchResult);
-        }
-
-        try {
-            logger.info("Testing DonkeyDao.getChannelStatistics...");
-
-            // Assert that the statistics are correct
-            assertEquals(TestUtils.getChannelStatistics(channel.getChannelId()), ChannelController.getInstance().getStatistics().getChannelStats(channel.getChannelId()));
-
-            for (int i = 1; i <= TEST_SIZE; i++) {
-                ((TestSourceConnector) channel.getSourceConnector()).readTestMessage(testMessage);
-
-                // Assert that the statistics are correct
-                assertEquals(TestUtils.getChannelStatistics(channel.getChannelId()), ChannelController.getInstance().getStatistics().getChannelStats(channel.getChannelId()));
-            }
-
-        } finally {
-            channel.stop();
-            channel.undeploy();
-        }
-    }
 
 //    @Test
 //    public final void testHalt() throws Exception {

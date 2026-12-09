@@ -18,7 +18,9 @@ import com.mirth.connect.donkey.server.DeployException;
 import com.mirth.connect.donkey.server.Donkey;
 import com.mirth.connect.donkey.server.UndeployException;
 import com.mirth.connect.donkey.server.channel.Channel;
+import com.mirth.connect.donkey.server.channel.DefaultChannelProcessLock;
 import com.mirth.connect.donkey.server.data.buffered.BufferedDaoFactory;
+import com.mirth.connect.donkey.server.queue.SourceQueue;
 import com.mirth.connect.donkey.util.Serializer;
 import com.mirth.connect.donkey.util.SerializerProvider;
 import com.mirth.connect.donkey.util.xstream.XStreamSerializer;
@@ -37,6 +39,8 @@ public class TestChannel extends Channel {
                 return new XStreamSerializer();
             }
         }, Donkey.getInstance().getStatisticsUpdater()));
+        setSourceQueue(new SourceQueue());
+        setProcessLock(new DefaultChannelProcessLock(1));
     }
 
     public int getNumMessages() {
