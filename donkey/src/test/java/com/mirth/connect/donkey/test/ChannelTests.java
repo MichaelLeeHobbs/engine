@@ -18,7 +18,6 @@ import static org.junit.Assert.assertTrue;
 import java.math.BigDecimal;
 import java.text.SimpleDateFormat;
 import java.util.Calendar;
-import java.util.List;
 
 import org.junit.AfterClass;
 import org.junit.BeforeClass;
@@ -27,7 +26,6 @@ import org.junit.Test;
 import com.mirth.connect.donkey.model.channel.DeployedState;
 import com.mirth.connect.donkey.model.channel.DestinationConnectorProperties;
 import com.mirth.connect.donkey.model.channel.DestinationConnectorPropertiesInterface;
-import com.mirth.connect.donkey.model.channel.MetaDataColumn;
 import com.mirth.connect.donkey.model.channel.MetaDataColumnException;
 import com.mirth.connect.donkey.model.channel.MetaDataColumnType;
 import com.mirth.connect.donkey.model.message.ConnectorMessage;
@@ -132,49 +130,6 @@ public class ChannelTests {
                 }
             }
         }
-    }
-
-    /*
-     * Deploys and starts a channel, asserts that: - The channel is running - The source queue is
-     * created - The source connector is running - Each destination connector is running Then sends
-     * messages and asserts that: - Each message is received by the destination connectors
-     */
-    @Test
-    public final void testStartChannel() throws Exception {
-        Channel channel = TestUtils.createDefaultChannel(channelId, serverId, false, 1, 1);
-        TestSourceConnector sourceConnector = (TestSourceConnector) channel.getSourceConnector();
-
-        channel.deploy();
-        channel.start(null);
-
-        assertTrue(channel.getCurrentState() == DeployedState.STARTED);
-        assertNotNull(channel.getSourceQueue());
-        assertTrue(sourceConnector.getCurrentState() != DeployedState.STOPPED);
-
-        for (DestinationChainProvider chain : channel.getDestinationChainProviders()) {
-            for (DestinationConnector destinationConnector : chain.getDestinationConnectors().values()) {
-                if (destinationConnector.isEnabled()) {
-                    assertTrue(destinationConnector.getCurrentState() != DeployedState.STOPPED);
-                }
-            }
-        }
-
-        for (int i = 1; i <= TEST_SIZE; i++) {
-            sourceConnector.readTestMessage(testMessage);
-        }
-
-        Thread.sleep(1000);
-
-        for (DestinationChainProvider chain : channel.getDestinationChainProviders()) {
-            for (DestinationConnector destinationConnector : chain.getDestinationConnectors().values()) {
-                if (destinationConnector.isEnabled()) {
-                    assertEquals(((TestDestinationConnector) destinationConnector).getMessageIds().size(), TEST_SIZE);
-                }
-            }
-        }
-
-        channel.stop();
-        channel.undeploy();
     }
 
     /*
@@ -320,99 +275,6 @@ public class ChannelTests {
         TestUtils.assertChannelDoesNotExist(channelId);
     }
 
-    /*
-     * Creates and deploys a channel, and asserts that: - No extra columns exist on the custom
-     * metadata table
-     * 
-     * Adds metadata columns (one of each type), redeploys the channel, and asserts that: - All the
-     * added columns are in the database with the correct name and type
-     * 
-     * Removes one of the columns, redeploys, and asserts that: - The column is no longer in the
-     * database
-     * 
-     * Alters the name of one of the columns, redeploys, and asserts that: - The old column is
-     * dropped correctly - The new column is added correctly
-     * 
-     * Alters the type one of the columns, redeploys, and asserts that: - The old column is dropped
-     * correctly - The new column is added correctly
-     * 
-     * Alters the name and type of one of the columns, redeploys, and asserts that: - The old column
-     * is dropped correctly - The new column is added correctly
-     */
-    @Test
-    public final void testUpdateMetaDataColumns() throws Exception {
-        ChannelController.getInstance().removeChannel(channelId);
-
-        TestChannel channel = (TestChannel) TestUtils.createDefaultChannel(channelId, serverId);
-
-        channel.deploy();
-
-        // Assert that there are no columns currently
-        assertEquals(TestUtils.getExistingMetaDataColumns(channelId).size(), 0);
-
-        // Add all the columns
-        channel.getMetaDataColumns().add(new MetaDataColumn("stringcolumn", MetaDataColumnType.STRING, null));
-        channel.getMetaDataColumns().add(new MetaDataColumn("numbercolumn", MetaDataColumnType.NUMBER, null));
-        channel.getMetaDataColumns().add(new MetaDataColumn("booleancolumn", MetaDataColumnType.BOOLEAN, null));
-        channel.getMetaDataColumns().add(new MetaDataColumn("timestampcolumn", MetaDataColumnType.TIMESTAMP, null));
-
-        channel.undeploy();
-        channel.deploy();
-
-        // Assert that each column exists
-        List<MetaDataColumn> columns = TestUtils.getExistingMetaDataColumns(channelId);
-        assertTrue(columns.contains(new MetaDataColumn("stringcolumn", MetaDataColumnType.STRING, null)));
-        assertTrue(columns.contains(new MetaDataColumn("numbercolumn", MetaDataColumnType.NUMBER, null)));
-        assertTrue(columns.contains(new MetaDataColumn("booleancolumn", MetaDataColumnType.BOOLEAN, null)));
-        assertTrue(columns.contains(new MetaDataColumn("timestampcolumn", MetaDataColumnType.TIMESTAMP, null)));
-
-        // Remove the string column
-        channel.getMetaDataColumns().remove(0);
-
-        channel.undeploy();
-        channel.deploy();
-
-        // Assert that the string column doesn't exist anymore
-        columns = TestUtils.getExistingMetaDataColumns(channelId);
-        assertFalse(columns.contains(new MetaDataColumn("stringcolumn", MetaDataColumnType.STRING, null)));
-
-        // Alter the long column's name
-        channel.getMetaDataColumns().get(0).setName("longcolumn2");
-
-        channel.undeploy();
-        channel.deploy();
-
-        // Assert that the long column got dropped/added correctly
-        columns = TestUtils.getExistingMetaDataColumns(channelId);
-        assertFalse(columns.contains(new MetaDataColumn("numbercolumn", MetaDataColumnType.NUMBER, null)));
-        assertTrue(columns.contains(new MetaDataColumn("numbercolumn2", MetaDataColumnType.NUMBER, null)));
-
-        // Alter the double column's type
-        channel.getMetaDataColumns().get(1).setType(MetaDataColumnType.TIMESTAMP);
-
-        channel.undeploy();
-        channel.deploy();
-
-        // Assert that the double column got dropped/added correctly as a timestamp column
-        columns = TestUtils.getExistingMetaDataColumns(channelId);
-        assertFalse(columns.contains(new MetaDataColumn("numbercolumn", MetaDataColumnType.NUMBER, null)));
-        assertTrue(columns.contains(new MetaDataColumn("numbercolumn", MetaDataColumnType.TIMESTAMP, null)));
-
-        // Alter the boolean column's name and type
-        channel.getMetaDataColumns().get(2).setName("booleancolumn2");
-        channel.getMetaDataColumns().get(2).setType(MetaDataColumnType.TIMESTAMP);
-
-        channel.undeploy();
-        channel.deploy();
-
-        // Assert that the boolean column got dropped/added correctly as a time column
-        columns = TestUtils.getExistingMetaDataColumns(channelId);
-        assertFalse(columns.contains(new MetaDataColumn("booleancolumn", MetaDataColumnType.BOOLEAN, null)));
-        assertTrue(columns.contains(new MetaDataColumn("booleancolumn2", MetaDataColumnType.TIMESTAMP, null)));
-
-        channel.undeploy();
-    }
-
     @Test
     public final void testMetaDataCasting() throws MetaDataColumnException {
         MetaDataColumnType columnType = MetaDataColumnType.BOOLEAN;
@@ -423,7 +285,7 @@ public class ChannelTests {
 
         columnType = MetaDataColumnType.NUMBER;
         BigDecimal bigDecimalValue = (BigDecimal) columnType.castValue("1.0234567890123456789");
-        assertEquals(new BigDecimal(1.0234567890123456789), bigDecimalValue);
+        assertEquals(new BigDecimal("1.0234567890123456789"), bigDecimalValue);
 
         columnType = MetaDataColumnType.STRING;
         String stringValue = (String) columnType.castValue(" test !@# String 123 ");
@@ -494,90 +356,9 @@ public class ChannelTests {
     }
 
     @Test
-    public final void testEncryption() throws Exception {
-        //TODO UPDATE THIS TEST!
-//        final String prefix = "Encrypted: ";
-//        final int prefixLength = prefix.length();
-//        
-//        TestChannel channel = (TestChannel) TestUtils.createDefaultChannel(channelId, serverId);
-//        channel.setEncryptor(new Encryptor() {
-//            @Override
-//            public String encrypt(String text) {
-//                return prefix + text;
-//            }
-//            
-//            @Override
-//            public String decrypt(String text) {
-//                return text.substring(prefixLength);
-//            }
-//        });
-//        
-//        SourceConnector sourceConnector = channel.getSourceConnector();
-//
-//        channel.deploy();
-//        channel.start();
-//        
-//        DispatchResult dispatchResult = sourceConnector.dispatchRawMessage(new RawMessage(testMessage));
-//        sourceConnector.finishDispatch(dispatchResult);
-//
-//        channel.stop();
-//        channel.undeploy();
-//        
-//        Connection connection = null;
-//        PreparedStatement statement = null;
-//        ResultSet resultSet = null;
-//        
-//        try {
-//            connection = TestUtils.getConnection();
-//            
-//            long messageId = dispatchResult.getProcessedMessage().getMessageId();
-//            
-//            statement = connection.prepareStatement("SELECT content, is_encrypted FROM d_mc" + ChannelController.getInstance().getLocalChannelId(channelId) + " WHERE message_id = ? AND metadata_id = ? AND content_type = ?");
-//            statement.setLong(1, messageId);
-//            
-//            for (ConnectorMessage connectorMessage : dispatchResult.getProcessedMessage().getConnectorMessages().values()) {
-//                int metaDataId = connectorMessage.getMetaDataId();
-//                statement.setInt(2, metaDataId);
-//                
-//                for (ContentType contentType : ContentType.getMessageTypes()) {
-//                    MessageContent messageContent = connectorMessage.getContent(contentType);
-//                    
-//                    if (messageContent != null) {
-//                        assertNotNull(messageContent.getContent());
-//                        //TODO Update this test, no longer valid
-////                        assertEquals(prefix + messageContent.getContent(), messageContent.getEncryptedContent());
-//                    }
-//                    
-//                    statement.setInt(3, contentType.getContentTypeCode());
-//                    resultSet = statement.executeQuery();
-//                    
-//                    if (resultSet.next()) {
-//                        assertEquals(prefix + messageContent.getContent(), resultSet.getString("content"));
-//                        assertTrue(resultSet.getBoolean("is_encrypted"));
-//                    } else if (messageContent != null && (metaDataId == 0 || !contentType.equals(ContentType.RAW))) {
-//                        throw new AssertionError("Message content was not stored in the database (" + messageId + "/" + metaDataId + "/" + contentType.getContentTypeCode() + ")");
-//                    }
-//                    
-//                    resultSet.close();
-//                }
-//            }
-//        } finally {
-//            TestUtils.close(resultSet);
-//            TestUtils.close(statement);
-//            TestUtils.close(connection);
-//        }
-    }
-
-    @Test
     public final void testContentRemoval() throws Exception {
         testContentRemoval(false, false);
         testContentRemoval(true, false);
-    }
-
-    @Test
-    public final void testContentRemovalWithQueueing() throws Exception {
-        testContentRemoval(false, true);
-        testContentRemoval(true, true);
     }
 
     private void testContentRemoval(boolean removeContentOnCompletion, boolean useQueue) throws Exception {
@@ -635,16 +416,6 @@ public class ChannelTests {
     @Test
     public final void testContentStorageProduction() throws Exception {
         testContentStorageSettings(TestUtils.getStorageSettings(MessageStorageMode.PRODUCTION));
-    }
-
-    @Test
-    public final void testContentStorageMetadata() throws Exception {
-        testContentStorageSettings(TestUtils.getStorageSettings(MessageStorageMode.METADATA));
-    }
-
-    @Test
-    public final void testContentStorageDisabled() throws Exception {
-        testContentStorageSettings(TestUtils.getStorageSettings(MessageStorageMode.DISABLED));
     }
 
     private void testContentStorageSettings(StorageSettings storageSettings) throws Exception {

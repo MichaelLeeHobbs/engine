@@ -10,8 +10,8 @@
 package com.mirth.connect.donkey.test;
 
 import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertTrue;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -104,6 +104,7 @@ public class ExceptionTests {
 
         TestDestinationConnector destinationConnector = (TestDestinationConnector) TestUtils.createDefaultDestinationConnector();
         destinationConnector.setChannelId(channel.getChannelId());
+        destinationConnector.setChannel(channel);
 
         DestinationChainProvider chain = new DestinationChainProvider();
         chain.setChannelId(channel.getChannelId());
@@ -127,7 +128,7 @@ public class ExceptionTests {
             assertNotNull(e);
 
             // Assert that the source connector is now stopped
-            assertFalse(channel.getSourceConnector().getCurrentState().equals(DeployedState.STOPPED));
+            assertTrue(channel.getSourceConnector().getCurrentState().equals(DeployedState.STOPPED));
 
             // Assert that pausing the channel while the source connector is stopped will throw an exception
             e = null;
